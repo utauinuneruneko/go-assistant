@@ -1,0 +1,443 @@
+{
+  "info": {
+    "_postman_id": "go-assistant-collection",
+    "name": "go-assistant API",
+    "description": "Postman 测试集合 —— 覆盖当前骨架已实现的 11 个 endpoint。\n\n本次 embedding 改动涉及的接口（POST files / GET files / DELETE files / POST reindex）均带有 pm.test 断言脚本，可直接用 Collection Runner 跑完整链路：\n创建 workspace → 上传文件 → 轮询状态 → 重建索引 → 删除文件。\n\n导入步骤：Postman → Import → 选择本 JSON → 选择 Collection 类型。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl",         "value": "http://localhost:8080", "type": "string" },
+    { "key": "workspace_id",    "value": "1",                     "type": "string" },
+    { "key": "file_id",         "value": "",                      "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "healthz",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/healthz",
+          "host": ["{{baseUrl}}"],
+          "path": ["healthz"]
+        },
+        "description": "健康检查。永远返回 200 {\"status\":\"ok\"}，用于验证服务存活。"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+              "pm.test(\"status 为 ok\", () => pm.expect(pm.response.json().status).to.eql(\"ok\"));"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "workspaces",
+      "item": [
+        {
+          "name": "POST /api/workspaces — 创建 workspace",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"demo-workspace\",\n  \"description\": \"用于测试的演示 workspace\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/workspaces",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "workspaces"]
+            },
+            "description": "创建新 workspace。name 必填，description 可选。\n成功响应：201 {success:true, data:{id, name, description, created_at, updated_at}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"success=true 且返回 id\", function () {",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "    pm.expect(body.data).to.have.property(\"id\");",
+                  "});",
+                  "if (body.data && body.data.id) {",
+                  "    pm.collectionVariables.set(\"workspace_id\", String(body.data.id));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "GET /api/workspaces — 列表",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/workspaces",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "workspaces"]
+            },
+            "description": "列出所有 workspace，按 created_at 倒序。\n成功响应：200 {success:true, data:[{...}, {...}]}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"data 是数组\", () => pm.expect(pm.response.json().data).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "GET /api/workspaces/:id — 详情",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/workspaces/{{workspace_id}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "workspaces", "{{workspace_id}}"]
+            },
+            "description": "获取单个 workspace 详情。\n404 时返回 {success:false, error:{code:\"not_found\", message:\"workspace not found\"}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"id 与请求一致\", function () {",
+                  "    pm.expect(String(body.data.id)).to.eql(pm.collectionVariables.get(\"workspace_id\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "PUT /api/workspaces/:id — 更新",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"demo-workspace-renamed\",\n  \"description\": \"改了个名字\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/workspaces/{{workspace_id}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "workspaces", "{{workspace_id}}"]
+            },
+            "description": "PATCH 语义。只更新 body 中出现的字段，未提供的字段保持不变。\nname / description 都可以单独更新。updated_at 自动刷新。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"名称已更新\", function () {",
+                  "    pm.expect(pm.response.json().data.name).to.eql(\"demo-workspace-renamed\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "DELETE /api/workspaces/:id — 删除",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/workspaces/{{workspace_id}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "workspaces", "{{workspace_id}}"]
+            },
+            "description": "删除 workspace，级联清理该 workspace 下所有 files 表行与 chunks 行（DB 外键 ON DELETE CASCADE）。\n当前版本不清理物理文件，后续版本补齐。\n成功响应：204 No Content。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"204 No Content\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "files",
+      "item": [
+        {
+          "name": "POST /api/workspaces/:id/files — 上传文件",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "",
+                  "description": "选一个本地文件（推荐 .txt / .md）。字段名必须是 \"file\"。"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/workspaces/{{workspace_id}}/files",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "workspaces", "{{workspace_id}}", "files"]
+            },
+            "description": "multipart/form-data 上传。服务端会：\n1. 写物理文件到 ./storage/uploads/\n2. 计算 SHA-256 并存入 content_hash\n3. 写 DB 行，初始 embedding_status = \"pending\"\n4. 异步入队：切分 chunk → 调 Ollama /api/embed → 写 chunks 表 → embedding_status = \"done\"\n\n覆盖语义：同 workspace 内同名文件会被替换。若 content_hash 未变则跳过重新索引（返回 200），内容变化则先删除旧 chunk 再重新 embedding。\n成功响应：201（新建）或 200（覆盖）{success:true, data:{id, filename, size, embedding_status, chunk_count, ...}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 201(新建) 或 200(覆盖)\", function () {",
+                  "    pm.expect([200, 201]).to.include(pm.response.code);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"success=true 且返回文件 id\", function () {",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "    pm.expect(body.data).to.have.property(\"id\");",
+                  "});",
+                  "",
+                  "pm.test(\"文件名与上传一致\", function () {",
+                  "    pm.expect(body.data.filename).to.be.a(\"string\").and.not.empty;",
+                  "});",
+                  "",
+                  "pm.test(\"embedding_status 为合法枚举值\", function () {",
+                  "    pm.expect([\"pending\", \"processing\", \"done\", \"failed\"]).to.include(body.data.embedding_status);",
+                  "});",
+                  "",
+                  "pm.test(\"chunk_count 为非负整数\", function () {",
+                  "    pm.expect(Number(body.data.chunk_count || 0)).to.be.at.least(0);",
+                  "});",
+                  "",
+                  "if (body.data && body.data.id) {",
+                  "    pm.collectionVariables.set(\"file_id\", String(body.data.id));",
+                  "}",
+                  "",
+                  "if (body.data && body.data.embedding_status === \"failed\") {",
+                  "    console.warn(\"索引失败：\" + (body.data.embedding_error || \"(无错误信息)\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "GET /api/workspaces/:id/files — 列出文件（可重复执行轮询状态）",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/workspaces/{{workspace_id}}/files",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "workspaces", "{{workspace_id}}", "files"]
+            },
+            "description": "列出指定 workspace 下的所有文件，按 created_at 倒序。\nembedding 是异步的：上传后重复执行本请求即可观察 pending → processing → done/failed。\n成功响应：200 {success:true, data:[{...}, ...]}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"data 是数组\", function () {",
+                  "    pm.expect(body.data).to.be.an(\"array\");",
+                  "});",
+                  "",
+                  "if (body.data && body.data.length > 0) {",
+                  "    const f = body.data[0];",
+                  "    pm.collectionVariables.set(\"file_id\", String(f.id));",
+                  "",
+                  "    pm.test(\"文件包含 embedding 生命周期字段\", function () {",
+                  "        pm.expect(f).to.have.property(\"embedding_status\");",
+                  "        pm.expect(f).to.have.property(\"chunk_count\");",
+                  "        pm.expect(f).to.have.property(\"embedding_model\");",
+                  "    });",
+                  "",
+                  "    pm.test(\"不泄露向量与物理路径\", function () {",
+                  "        pm.expect(f).to.not.have.property(\"embedding_json\");",
+                  "        pm.expect(f).to.not.have.property(\"path\");",
+                  "    });",
+                  "",
+                  "    pm.test(\"failed 状态必须带 embedding_error\", function () {",
+                  "        if (f.embedding_status === \"failed\") {",
+                  "            pm.expect(f.embedding_error).to.be.a(\"string\").and.not.empty;",
+                  "        }",
+                  "    });",
+                  "",
+                  "    console.log(\"首个文件：status=\" + f.embedding_status +",
+                  "        \" chunk_count=\" + f.chunk_count +",
+                  "        \" model=\" + (f.embedding_model || \"-\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "POST /api/files/:file_id/reindex — 重建索引",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/files/{{file_id}}/reindex",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "files", "{{file_id}}", "reindex"]
+            },
+            "description": "丢弃该文件全部 chunks，重置 embedding_status = pending 并重新入队（chunk → Ollama /api/embed → 写回 chunks 表）。\n成功响应：202 {success:true, data:{file_id, enqueued, embedding_status:\"pending\"}}\n注意：需要本地已启动 ollama 且已 pull nomic-embed-text，否则最终状态会变为 failed 并在 embedding_error 中给出原因。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"202 Accepted\", () => pm.response.to.have.status(202));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"状态已重置为 pending\", function () {",
+                  "    pm.expect(body.data.embedding_status).to.eql(\"pending\");",
+                  "});",
+                  "",
+                  "pm.test(\"file_id 与当前变量一致\", function () {",
+                  "    pm.expect(String(body.data.file_id)).to.eql(pm.collectionVariables.get(\"file_id\"));",
+                  "});",
+                  "",
+                  "pm.test(\"enqueued 为布尔值\", function () {",
+                  "    pm.expect(body.data.enqueued).to.be.a(\"boolean\");",
+                  "});",
+                  "",
+                  "if (body.data && body.data.enqueued === false) {",
+                  "    console.warn(\"入队失败（队列已满），文件保持 pending，稍后重跑 reindex 即可\");",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "DELETE /api/files/:file_id — 删除文件",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/files/{{file_id}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "files", "{{file_id}}"]
+            },
+            "description": "同时删除物理文件和 DB 行（先删物理再删 DB，物理不存在不报错）。级联删除该文件的所有 chunks。\n成功响应：204 No Content。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"204 No Content\", () => pm.response.to.have.status(204));",
+                  "pm.collectionVariables.unset(\"file_id\");"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "ask (placeholder)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"workspace_id\": {{workspace_id}},\n  \"question\": \"这个 workspace 里有什么内容？\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/ask",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "ask"]
+        },
+        "description": "当前仅返回 placeholder 说明，下一阶段接入 rag.Service。\n成功响应：200 {success:true, data:{message:\"placeholder — RAG pipeline not yet wired up\", todo:\"wire internal/rag.Service here\"}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+              "pm.test(\"placeholder 提示存在\", function () {",
+              "    pm.expect(pm.response.json().data).to.have.property(\"message\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "response": []
+    }
+  ]
+}

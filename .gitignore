@@ -32,3 +32,10 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# db storage
+*.db
+*.db-***
+
+# excluded files
+/storage/uploads/*
