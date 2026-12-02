@@ -35,6 +35,7 @@ go.work.sum
 
 # db storage
 *.db
+*.db-***
 
 # excluded files
-./storage/uploads
+/storage/uploads/*
