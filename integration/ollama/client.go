@@ -1,6 +1,6 @@
 // Package rag contains the Ollama HTTP client, the text chunker and the
 // embedding indexer used to build the RAG corpus.
-package rag
+package ollama
 
 import (
 	"bytes"
@@ -28,17 +28,17 @@ func (e *httpError) Error() string {
 	return fmt.Sprintf("ollama http %d: %s", e.StatusCode, e.Body)
 }
 
-// OllamaClient talks to an Ollama server over HTTP.
-type OllamaClient struct {
+// Client talks to an Ollama server over HTTP.
+type Client struct {
 	BaseURL    string // e.g. http://localhost:11434
 	HTTPClient *http.Client
 	Model      string // default model for /api/generate
 	EmbedModel string // e.g. "nomic-embed-text"
 }
 
-// NewOllamaClient constructs a client with sensible defaults.
-func NewOllamaClient(baseURL string) *OllamaClient {
-	return &OllamaClient{
+// NewClient constructs a client with sensible defaults.
+func NewClient(baseURL string) *Client {
+	return &Client{
 		BaseURL:    strings.TrimRight(baseURL, "/"),
 		HTTPClient: &http.Client{Timeout: 60 * time.Second},
 		Model:      "llama3",
@@ -66,7 +66,7 @@ type legacyEmbedResponse struct {
 
 // Embed converts a batch of texts into vectors via /api/embed.
 // Results are returned in the same order as inputs.
-func (c *OllamaClient) Embed(ctx context.Context, model string, inputs []string) ([][]float64, error) {
+func (c *Client) Embed(ctx context.Context, model string, inputs []string) ([][]float64, error) {
 	if len(inputs) == 0 {
 		return nil, nil
 	}
@@ -82,7 +82,7 @@ func (c *OllamaClient) Embed(ctx context.Context, model string, inputs []string)
 }
 
 // embedModern calls POST /api/embed with retry on transient errors.
-func (c *OllamaClient) embedModern(ctx context.Context, model string, inputs []string) ([][]float64, error) {
+func (c *Client) embedModern(ctx context.Context, model string, inputs []string) ([][]float64, error) {
 	body, err := json.Marshal(embedRequest{Model: model, Input: inputs})
 	if err != nil {
 		return nil, err
@@ -107,7 +107,7 @@ func (c *OllamaClient) embedModern(ctx context.Context, model string, inputs []s
 	return nil, lastErr
 }
 
-func (c *OllamaClient) postModern(ctx context.Context, body []byte, want int) ([][]float64, error) {
+func (c *Client) postModern(ctx context.Context, body []byte, want int) ([][]float64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/embed", bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -144,7 +144,7 @@ func (c *OllamaClient) postModern(ctx context.Context, body []byte, want int) ([
 
 // embedLegacy is the fallback for Ollama versions without /api/embed:
 // one request per input against /api/embeddings.
-func (c *OllamaClient) embedLegacy(ctx context.Context, model string, inputs []string) ([][]float64, error) {
+func (c *Client) embedLegacy(ctx context.Context, model string, inputs []string) ([][]float64, error) {
 	out := make([][]float64, 0, len(inputs))
 	for _, text := range inputs {
 		body, err := json.Marshal(legacyEmbedRequest{Model: model, Prompt: text})
@@ -160,7 +160,7 @@ func (c *OllamaClient) embedLegacy(ctx context.Context, model string, inputs []s
 	return out, nil
 }
 
-func (c *OllamaClient) postLegacy(ctx context.Context, body []byte) ([]float64, error) {
+func (c *Client) postLegacy(ctx context.Context, body []byte) ([]float64, error) {
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
 		if attempt > 0 {
@@ -180,7 +180,7 @@ func (c *OllamaClient) postLegacy(ctx context.Context, body []byte) ([]float64, 
 	return nil, lastErr
 }
 
-func (c *OllamaClient) doLegacy(ctx context.Context, body []byte) ([]float64, error) {
+func (c *Client) doLegacy(ctx context.Context, body []byte) ([]float64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/embeddings", bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -209,6 +209,64 @@ func (c *OllamaClient) doLegacy(ctx context.Context, body []byte) ([]float64, er
 		return nil, errors.New("ollama returned an empty embedding")
 	}
 	return out.Embedding, nil
+}
+
+// ChatMessage is a single message in an Ollama chat conversation.
+type ChatMessage struct {
+	Role    string `json:"role"` // system | user | assistant
+	Content string `json:"content"`
+}
+
+type chatRequest struct {
+	Model    string        `json:"model"`
+	Messages []ChatMessage `json:"messages"`
+	Stream   bool          `json:"stream"`
+}
+
+type chatResponse struct {
+	Message ChatMessage `json:"message"`
+}
+
+// Chat runs a non-streaming chat completion via POST /api/chat and returns the
+// assistant message content.
+func (c *Client) Chat(ctx context.Context, model string, messages []ChatMessage) (string, error) {
+	if model == "" {
+		model = c.Model
+	}
+	body, err := json.Marshal(chatRequest{Model: model, Messages: messages, Stream: false})
+	if err != nil {
+		return "", err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/chat", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", newHTTPError(resp.StatusCode, data)
+	}
+
+	var out chatResponse
+	if err := json.Unmarshal(data, &out); err != nil {
+		return "", fmt.Errorf("decode chat response: %w", err)
+	}
+	answer := strings.TrimSpace(out.Message.Content)
+	if answer == "" {
+		return "", errors.New("ollama returned an empty chat response")
+	}
+	return answer, nil
 }
 
 func newHTTPError(status int, data []byte) error {

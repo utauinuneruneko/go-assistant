@@ -1,5 +1,5 @@
-// Package store defines the persistence abstraction and SQLite implementation.
-package store
+// Package repository defines the persistence abstraction and SQLite implementation.
+package repository
 
 import (
 	"github.com/utauinuneruneko/go-assistant/models"
@@ -30,6 +30,7 @@ type Store interface {
 	ReplaceFileContent(fileID int64, size int64, mimeType, path, contentHash string) error
 
 	// Chunk / embedding lifecycle
+	ListChunksByWorkspace(workspaceID int64) ([]models.Chunk, error)
 	SaveFileEmbedding(fileID int64, chunks []models.Chunk, model string, version int) error
 	FailFileEmbedding(fileID int64, errMsg string) error
 	MarkFileProcessing(fileID int64) (bool, error)

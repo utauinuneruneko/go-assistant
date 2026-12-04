@@ -1,4 +1,4 @@
-package rag
+package service
 
 import (
 	"bytes"
@@ -12,8 +12,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/utauinuneruneko/go-assistant/internal/store"
+	"github.com/utauinuneruneko/go-assistant/integration/ollama"
 	"github.com/utauinuneruneko/go-assistant/models"
+	"github.com/utauinuneruneko/go-assistant/repository"
+	"github.com/utauinuneruneko/go-assistant/utils"
 )
 
 // textExtensions is a conservative allowlist for plain-text documents.
@@ -24,16 +26,16 @@ var textExtensions = map[string]bool{
 
 // Indexer turns an uploaded file into chunks + embeddings and persists them.
 type Indexer struct {
-	store   store.Store
-	client  *OllamaClient
-	chunker *Chunker
+	store   repository.Store
+	client  *ollama.Client
+	chunker *utils.Chunker
 	model   string
 	version int
 	batch   int
 }
 
 // NewIndexer wires the pipeline. batch is the number of chunks per embed call.
-func NewIndexer(s store.Store, c *OllamaClient, ch *Chunker, model string, version, batch int) *Indexer {
+func NewIndexer(s repository.Store, c *ollama.Client, ch *utils.Chunker, model string, version, batch int) *Indexer {
 	if model == "" {
 		model = "nomic-embed-text"
 	}

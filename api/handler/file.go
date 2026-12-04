@@ -13,7 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/utauinuneruneko/go-assistant/internal/store"
+	"github.com/utauinuneruneko/go-assistant/repository"
 	"github.com/utauinuneruneko/go-assistant/models"
 )
 
@@ -24,13 +24,13 @@ type Enqueuer interface {
 
 // FileHandler handles /api/workspaces/:id/files and /api/files/:file_id.
 type FileHandler struct {
-	store     store.Store
+	store     repository.Store
 	uploadDir string
 	enqueuer  Enqueuer
 }
 
 // NewFileHandler wires the handler to a Store and an upload directory.
-func NewFileHandler(s store.Store, uploadDir string, enq Enqueuer) *FileHandler {
+func NewFileHandler(s repository.Store, uploadDir string, enq Enqueuer) *FileHandler {
 	return &FileHandler{store: s, uploadDir: uploadDir, enqueuer: enq}
 }
 
