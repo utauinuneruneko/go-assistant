@@ -10,17 +10,17 @@ import (
 
     "github.com/gin-gonic/gin"
 
-    "github.com/utauinuneruneko/go-assistant/internal/store"
+    "github.com/utauinuneruneko/go-assistant/repository"
     "github.com/utauinuneruneko/go-assistant/models"
 )
 
 // WorkspaceHandler handles /api/workspaces/* endpoints.
 type WorkspaceHandler struct {
-    store store.Store
+    store repository.Store
 }
 
 // NewWorkspaceHandler wires the handler to a Store.
-func NewWorkspaceHandler(s store.Store) *WorkspaceHandler {
+func NewWorkspaceHandler(s repository.Store) *WorkspaceHandler {
     return &WorkspaceHandler{store: s}
 }
 

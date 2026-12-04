@@ -6,19 +6,21 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/utauinuneruneko/go-assistant/handler"
-	"github.com/utauinuneruneko/go-assistant/internal/store"
+	"github.com/utauinuneruneko/go-assistant/api/handler"
+	"github.com/utauinuneruneko/go-assistant/api/middleware"
+	"github.com/utauinuneruneko/go-assistant/repository"
 )
 
-// NewGinRouter builds a fully-wired Gin engine ready for http.ListenAndServe.
+// New builds a fully-wired Gin engine ready for http.ListenAndServe.
 // enq may be nil, in which case uploads stay in pending state.
-func NewGinRouter(s store.Store, uploadDir string, enq handler.Enqueuer) *gin.Engine {
+func New(s repository.Store, uploadDir string, enq handler.Enqueuer, askSvc handler.AskService) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 
 	r := gin.New()
-	r.Use(gin.Logger())
-	r.Use(gin.Recovery())
-	r.Use(cors())
+	r.Use(middleware.Logger())
+	r.Use(middleware.Recovery())
+	r.Use(middleware.CORS())
+	r.Use(middleware.Auth()) // 占位，未来接入鉴权
 
 	r.GET("/healthz", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
@@ -26,7 +28,7 @@ func NewGinRouter(s store.Store, uploadDir string, enq handler.Enqueuer) *gin.En
 
 	wsH := handler.NewWorkspaceHandler(s)
 	fH := handler.NewFileHandler(s, uploadDir, enq)
-	askH := handler.NewAskHandler()
+	askH := handler.NewAskHandler(askSvc)
 
 	api := r.Group("/api")
 	{
@@ -46,7 +48,7 @@ func NewGinRouter(s store.Store, uploadDir string, enq handler.Enqueuer) *gin.En
 		api.POST("/files/:file_id/reindex", fH.Reindex)
 
 		// RAG entry point
-		api.POST("/ask", askH.Ask)
+		api.POST("/workspaces/:id/ask", askH.Ask)
 	}
 
 	return r

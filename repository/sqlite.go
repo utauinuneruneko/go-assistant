@@ -1,4 +1,4 @@
-package store
+package repository
 
 import (
 	"database/sql"
@@ -396,6 +396,42 @@ func scanFile(r rowScanner) (*models.File, error) {
 }
 
 // ---- Chunk / embedding lifecycle ----------------------------------------
+
+const chunkColumns = `id, file_id, workspace_id, chunk_index, content, char_count,
+	embedding_json, coalesce(embedding_dim, 0), embedding_model, embedding_version, created_at`
+
+// ListChunksByWorkspace returns every chunk of a workspace ordered by file and
+// position. Used by the RAG retrieval path.
+func (s *SQLiteStore) ListChunksByWorkspace(workspaceID int64) ([]models.Chunk, error) {
+	rows, err := s.db.Query(
+		`SELECT `+chunkColumns+` FROM chunks WHERE workspace_id = ? ORDER BY file_id, chunk_index`,
+		workspaceID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]models.Chunk, 0)
+	for rows.Next() {
+		var (
+			ch    models.Chunk
+			emb   sql.NullString
+			model sql.NullString
+		)
+		if err := rows.Scan(
+			&ch.ID, &ch.FileID, &ch.WorkspaceID, &ch.ChunkIndex,
+			&ch.Content, &ch.CharCount, &emb, &ch.EmbeddingDim,
+			&model, &ch.EmbeddingVersion, &ch.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		ch.EmbeddingJSON = emb.String
+		ch.EmbeddingModel = model.String
+		out = append(out, ch)
+	}
+	return out, rows.Err()
+}
 
 // SaveFileEmbedding atomically replaces every chunk of a file and marks it done.
 // The transaction is intentionally short: callers must finish all Ollama calls
